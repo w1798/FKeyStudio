@@ -59,7 +59,12 @@ jobs:
         shell: pwsh
         run: |
           # 不用 UPX/MPRESS 壓縮：壓縮過的 exe 更容易被防毒誤判
-          & $env:AHK2EXE /in FKeyStudio.ahk /out FKeyStudio.exe /base $env:AHK_BASE /compress 0 /silent verbose
+          # Ahk2Exe 是 GUI 程式，直接呼叫不會等它編完，必須 Start-Process -Wait
+          $args = "/in FKeyStudio.ahk /out FKeyStudio.exe /base `"$env:AHK_BASE`" /compress 0 /silent verbose"
+          Start-Process $env:AHK2EXE -ArgumentList $args -Wait -NoNewWindow
+          # 再等檔案落地，最多 60 秒
+          $deadline = (Get-Date).AddSeconds(60)
+          while (-not (Test-Path FKeyStudio.exe) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
           if (-not (Test-Path FKeyStudio.exe)) { throw "編譯失敗，沒有產生 FKeyStudio.exe" }
           Get-Item FKeyStudio.exe | Select-Object Name, Length
 
