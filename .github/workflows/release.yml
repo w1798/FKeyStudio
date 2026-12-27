@@ -1,0 +1,76 @@
+name: Release
+
+# 發布 Release 時自動編譯 exe 並附上 zip；也可手動補跑（填 tag）。
+# 注意：不要再加 tag push 觸發，雙觸發會互相打架（ChalkLayer 經驗）。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach files to (e.g. v1.0.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # 固定版本，避免上游更新突然改變編譯結果；要升級改這兩行即可
+      AHK_VERSION: "2.0.35"
+      AHK2EXE_TAG: "Ahk2Exe1.1.37.02a2"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check version matches tag
+        shell: pwsh
+        run: |
+          $tagVer = $env:TAG -replace '^v',''
+          $src = Get-Content FKeyStudio.ahk -Raw
+          if ($src -notmatch '原型 v([0-9]+\.[0-9]+\.[0-9]+)') { throw "找不到腳本版號" }
+          $srcVer = $Matches[1]
+          Write-Host "tag=$tagVer script=$srcVer"
+          if ($tagVer -ne $srcVer) { throw "版號不一致：tag $tagVer vs 腳本 $srcVer，先改腳本版號再發布" }
+          "VER=$tagVer" >> $env:GITHUB_ENV
+
+      - name: Download AutoHotkey and Ahk2Exe
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/AutoHotkey/AutoHotkey/releases/download/v$env:AHK_VERSION/AutoHotkey_$env:AHK_VERSION.zip" -OutFile ahk.zip
+          Invoke-WebRequest "https://github.com/AutoHotkey/Ahk2Exe/releases/download/$env:AHK2EXE_TAG/$env:AHK2EXE_TAG.zip" -OutFile ahk2exe.zip
+          Expand-Archive ahk.zip -DestinationPath tools\ahk
+          Expand-Archive ahk2exe.zip -DestinationPath tools\ahk2exe
+          $base = Get-ChildItem tools\ahk -Recurse -Filter AutoHotkey64.exe | Select-Object -First 1
+          $compiler = Get-ChildItem tools\ahk2exe -Recurse -Filter Ahk2Exe.exe | Select-Object -First 1
+          if (-not $base) { throw "找不到 AutoHotkey64.exe" }
+          if (-not $compiler) { throw "找不到 Ahk2Exe.exe" }
+          "AHK_BASE=$($base.FullName)" >> $env:GITHUB_ENV
+          "AHK2EXE=$($compiler.FullName)" >> $env:GITHUB_ENV
+
+      - name: Compile exe
+        shell: pwsh
+        run: |
+          # 不用 UPX/MPRESS 壓縮：壓縮過的 exe 更容易被防毒誤判
+          & $env:AHK2EXE /in FKeyStudio.ahk /out FKeyStudio.exe /base $env:AHK_BASE /compress 0 /silent verbose
+          if (-not (Test-Path FKeyStudio.exe)) { throw "編譯失敗，沒有產生 FKeyStudio.exe" }
+          Get-Item FKeyStudio.exe | Select-Object Name, Length
+
+      - name: Package zip
+        shell: pwsh
+        run: |
+          $zip = "FKeyStudio-$env:VER-win-x64.zip"
+          Compress-Archive -Path FKeyStudio.exe, README.md -DestinationPath $zip
+          "ZIP=$zip" >> $env:GITHUB_ENV
+
+      - name: Attach to release
+        shell: pwsh
+        run: |
+          gh release upload $env:TAG $env:ZIP FKeyStudio.ahk --clobber
