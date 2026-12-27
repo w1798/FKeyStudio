@@ -35,7 +35,7 @@ jobs:
         run: |
           $tagVer = $env:TAG -replace '^v',''
           $src = Get-Content FKeyStudio.ahk -Raw
-          if ($src -notmatch '原型 v([0-9]+\.[0-9]+\.[0-9]+)') { throw "找不到腳本版號" }
+          if ($src -notmatch '功能鍵工作室 v([0-9]+\.[0-9]+\.[0-9]+)') { throw "找不到腳本版號" }
           $srcVer = $Matches[1]
           Write-Host "tag=$tagVer script=$srcVer"
           if ($tagVer -ne $srcVer) { throw "版號不一致：tag $tagVer vs 腳本 $srcVer，先改腳本版號再發布" }
