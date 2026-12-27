@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 ; ============================================================
-; FKeyStudio 功能鍵工作室 原型 v0.2.1
+; FKeyStudio 功能鍵工作室 v1.0.0
 ; ============================================================
 ; 使用說明：
 ;   - 第一次執行會開啟設定畫面，之後常駐系統匣，雙擊圖示開設定。
@@ -213,7 +213,7 @@ ShowSettings(*) {
         settingsGui.Show()
         return
     }
-    g := Gui(, "FKeyStudio 功能鍵工作室 — 設定（原型 v0.2.1）")
+    g := Gui(, "FKeyStudio 功能鍵工作室 — 設定（v1.0.0）")
     g.SetFont("s10", "Microsoft JhengHei")
     guiCtrls := Map()
 
@@ -370,7 +370,7 @@ TogglePause(*) {
 
 ^!p::TogglePause()
 
-A_IconTip := "FKeyStudio 功能鍵工作室（原型 v0.2.1）"
+A_IconTip := "FKeyStudio 功能鍵工作室（v1.0.0）"
 A_TrayMenu.Delete()
 A_TrayMenu.Add("開啟設定", ShowSettings)
 A_TrayMenu.Add("暫停置換", TogglePause)
