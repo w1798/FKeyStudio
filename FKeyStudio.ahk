@@ -1,86 +1,199 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 ; ============================================================
-; FKeyStudio 功能鍵工作室 v1.0.0
+; FKeyStudio 功能鍵工作室 v1.0.1
 ; ============================================================
 ; 使用說明：
 ;   - 第一次執行會開啟設定畫面，之後常駐系統匣，雙擊圖示開設定。
 ;   - CapsLock 可分別設定單按／雙擊／長按的動作；
 ;     F1–F12、滑鼠中鍵與側鍵可設定單按動作。
 ;   - 設定存在同目錄 FKeyStudio.ini，套用後即時生效。
+;   - 設定畫面上方可切換介面語言（中文／English），預設中文。
 ;   - Ctrl+Alt+P 暫停／啟用全部置換。
 ;   - 注意：雙擊有設定動作時，單按要等確認不是雙擊才觸發，
 ;     會有約 0.3 秒延遲；雙擊設「維持原功能／無作用」則單按立即觸發。
+;
+; How to use:
+;   - On first run the settings window opens; afterwards the app
+;     stays in the system tray. Double-click the tray icon for settings.
+;   - CapsLock can have separate actions for tap / double-tap / hold;
+;     F1-F12 and the mouse middle/side buttons take a single action.
+;   - Settings are stored in FKeyStudio.ini next to the program
+;     and take effect immediately when applied.
+;   - Switch the UI language (中文 / English) at the top of the
+;     settings window. Chinese is the default.
+;   - Ctrl+Alt+P pauses / resumes all remapping.
+;   - Note: if double-tap has an action, a single tap waits about
+;     0.3s to make sure it is not a double-tap. Set double-tap to
+;     "Original function" or "No action" for an instant tap.
 ; ============================================================
 
-; ---------- 動作庫 ----------
-ActionNames := ["維持原功能", "無作用（停用）", "中英切換", "大小寫鎖定"
-    , "全選", "複製", "貼上", "剪下", "復原", "重做", "儲存", "尋找"
-    , "取代", "列印", "右鍵選單", "Esc", "Enter", "Backspace", "Delete"
-    , "Tab", "顯示桌面", "截圖", "鎖定電腦"]
-TapNames := ActionNames  ; Caps 單按／雙擊與其他鍵同一份清單
-HoldNames := ["維持原功能", "無作用（停用）", "按住當 Ctrl", "按住當 Shift"
-    , "按住當 Alt", "按住當 Win"]
-for i, name in ActionNames
+; ---------- 動作庫（內部代號，ini 存代號不存顯示文字） ----------
+; ---------- Action library (internal IDs; the ini stores IDs, not labels) ----------
+ActionIds := ["original", "disabled", "ime_toggle", "caps_toggle"
+    , "select_all", "copy", "paste", "cut", "undo", "redo", "save", "find"
+    , "replace", "print", "context_menu", "esc", "enter", "backspace"
+    , "delete", "tab", "show_desktop", "screenshot", "lock_pc"]
+TapIds := ActionIds  ; Caps 單按／雙擊與其他鍵同一份清單 / Caps tap & double-tap share this list
+HoldIds := ["original", "disabled", "hold_ctrl", "hold_shift"
+    , "hold_alt", "hold_win"]
+for i, id in ActionIds
     if (i > 2)
-        HoldNames.Push(name)
+        HoldIds.Push(id)
+
+LabelZh := Map(
+    "original", "維持原功能", "disabled", "無作用（停用）"
+    , "ime_toggle", "中英切換", "caps_toggle", "大小寫鎖定"
+    , "select_all", "全選", "copy", "複製", "paste", "貼上", "cut", "剪下"
+    , "undo", "復原", "redo", "重做", "save", "儲存", "find", "尋找"
+    , "replace", "取代", "print", "列印", "context_menu", "右鍵選單"
+    , "esc", "Esc", "enter", "Enter", "backspace", "Backspace"
+    , "delete", "Delete", "tab", "Tab", "show_desktop", "顯示桌面"
+    , "screenshot", "截圖", "lock_pc", "鎖定電腦"
+    , "hold_ctrl", "按住當 Ctrl", "hold_shift", "按住當 Shift"
+    , "hold_alt", "按住當 Alt", "hold_win", "按住當 Win")
+LabelEn := Map(
+    "original", "Original function", "disabled", "No action (disabled)"
+    , "ime_toggle", "IME toggle (Ctrl+Space)", "caps_toggle", "Caps Lock toggle"
+    , "select_all", "Select all", "copy", "Copy", "paste", "Paste", "cut", "Cut"
+    , "undo", "Undo", "redo", "Redo", "save", "Save", "find", "Find"
+    , "replace", "Replace", "print", "Print", "context_menu", "Context menu"
+    , "esc", "Esc", "enter", "Enter", "backspace", "Backspace"
+    , "delete", "Delete", "tab", "Tab", "show_desktop", "Show desktop"
+    , "screenshot", "Screenshot", "lock_pc", "Lock PC"
+    , "hold_ctrl", "Hold as Ctrl", "hold_shift", "Hold as Shift"
+    , "hold_alt", "Hold as Alt", "hold_win", "Hold as Win")
+
+; 舊版 ini 存中文動作名稱，讀取時自動轉成代號
+; Older ini files stored Chinese action names; convert them to IDs on load.
+LegacyNames := Map()
+for id, name in LabelZh
+    LegacyNames[name] := id
+
+; ---------- 介面文字 / UI strings ----------
+Str := Map(
+    "zh", Map(
+        "title", "FKeyStudio 功能鍵工作室 — 設定（v1.0.1）"
+        , "trayTip", "FKeyStudio 功能鍵工作室（v1.0.1）"
+        , "language", "語言 / Language"
+        , "key", "按鍵", "tap", "單按", "double", "雙擊", "hold", "長按"
+        , "middle", "滑鼠中鍵", "side1", "滑鼠側鍵1", "side2", "滑鼠側鍵2"
+        , "doubleMs", "雙擊間隔", "holdMs", "長按判定"
+        , "reminder", "提醒：雙擊有設定動作時，單按會延遲約 0.3 秒才觸發；F 鍵改掉會失去原功能（如 F2 重新命名、F5 重新整理）。"
+        , "apply", "套用並儲存", "preset", "作者預設", "reset", "全部還原"
+        , "close", "關閉", "openSettings", "開啟設定", "pause", "暫停置換"
+        , "exit", "結束"
+        , "applied", "FKeyStudio：設定已套用並儲存"
+        , "presetDone", "FKeyStudio：已套用作者預設"
+        , "resetDone", "FKeyStudio：已全部還原"
+        , "paused", "FKeyStudio：已暫停全部置換"
+        , "resumed", "FKeyStudio：已啟用置換"
+        , "langDone", "FKeyStudio：語言已切換為中文"),
+    "en", Map(
+        "title", "FKeyStudio — Settings (v1.0.1)"
+        , "trayTip", "FKeyStudio (v1.0.1)"
+        , "language", "語言 / Language"
+        , "key", "Key", "tap", "Tap", "double", "Double-tap", "hold", "Hold"
+        , "middle", "Mouse middle", "side1", "Mouse side 1", "side2", "Mouse side 2"
+        , "doubleMs", "Double-tap interval", "holdMs", "Hold threshold"
+        , "reminder", "Note: with a double-tap action set, a single tap is delayed about 0.3s. Remapped F keys lose their original function (e.g. F2 rename, F5 refresh)."
+        , "apply", "Apply && save", "preset", "Author preset", "reset", "Reset all"
+        , "close", "Close", "openSettings", "Settings", "pause", "Pause remapping"
+        , "exit", "Exit"
+        , "applied", "FKeyStudio: settings applied and saved"
+        , "presetDone", "FKeyStudio: author preset applied"
+        , "resetDone", "FKeyStudio: all keys reset"
+        , "paused", "FKeyStudio: remapping paused"
+        , "resumed", "FKeyStudio: remapping resumed"
+        , "langDone", "FKeyStudio: language switched to English"))
+
+L(key) {
+    global cfg, Str
+    return Str[cfg["Language"]][key]
+}
+
+LabelsFor(ids) {
+    global cfg, LabelZh, LabelEn
+    labels := (cfg["Language"] = "en") ? LabelEn : LabelZh
+    result := []
+    for id in ids
+        result.Push(labels[id])
+    return result
+}
+
+IndexOf(list, value) {
+    for i, item in list
+        if (item = value)
+            return i
+    return 1
+}
 
 KeyList := ["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"
     , "MButton", "XButton1", "XButton2"]
-KeyLabels := Map("MButton", "滑鼠中鍵", "XButton1", "滑鼠側鍵1", "XButton2", "滑鼠側鍵2")
 
 IniFile := A_ScriptDir "\FKeyStudio.ini"
-OldIniFile := A_ScriptDir "\KeyRemap.ini"  ; 舊名設定檔，首次執行自動搬移
+OldIniFile := A_ScriptDir "\KeyRemap.ini"  ; 舊名設定檔，首次執行自動搬移 / old-name ini, moved on first run
 cfg := Map()
+cfgMigrated := false
 Paused := false
 settingsGui := ""
 guiCtrls := Map()
 pendingTap := false
 
-; ---------- 預設值（作者預設） ----------
+; ---------- 預設值（作者預設） / Defaults (author preset) ----------
 DefaultCfg() {
+    global KeyList
     d := Map()
-    d["CapsTap"] := "中英切換"
-    d["CapsDouble"] := "大小寫鎖定"
-    d["CapsHold"] := "按住當 Ctrl"
+    d["Language"] := "zh"
+    d["CapsTap"] := "ime_toggle"
+    d["CapsDouble"] := "caps_toggle"
+    d["CapsHold"] := "hold_ctrl"
     d["DoubleMs"] := 300
     d["HoldMs"] := 250
-    defaults := Map("F1","全選","F2","複製","F3","貼上","F4","尋找"
-        ,"F6","儲存","F7","剪下","F8","右鍵選單","MButton","右鍵選單")
+    defaults := Map("F1","select_all","F2","copy","F3","paste","F4","find"
+        ,"F6","save","F7","cut","F8","context_menu","MButton","context_menu")
     for key in KeyList
-        d[key] := defaults.Has(key) ? defaults[key] : "維持原功能"
+        d[key] := defaults.Has(key) ? defaults[key] : "original"
     return d
 }
 
-ValidName(name, list, fallback) {
-    for item in list
-        if (item = name)
-            return name
+NormalizeAction(value, ids, fallback) {
+    global LegacyNames, cfgMigrated
+    if (LegacyNames.Has(value)) {
+        cfgMigrated := true
+        value := LegacyNames[value]
+    }
+    for id in ids
+        if (id = value)
+            return value
     return fallback
 }
 
 LoadCfg() {
-    global cfg, IniFile, KeyList, TapNames, HoldNames, ActionNames
+    global cfg, IniFile, KeyList, TapIds, HoldIds, ActionIds
     d := DefaultCfg()
     cfg := Map()
+    lang := IniRead(IniFile, "General", "Language", d["Language"])
+    cfg["Language"] := (lang = "en") ? "en" : "zh"
     legacyEnabled := Integer(IniRead(IniFile, "CapsLock", "Enabled", 1))
-    cfg["CapsTap"] := ValidName(IniRead(IniFile, "CapsLock", "Tap", d["CapsTap"]), TapNames, d["CapsTap"])
-    cfg["CapsDouble"] := ValidName(IniRead(IniFile, "CapsLock", "Double", d["CapsDouble"]), TapNames, d["CapsDouble"])
-    cfg["CapsHold"] := ValidName(IniRead(IniFile, "CapsLock", "Hold", d["CapsHold"]), HoldNames, d["CapsHold"])
+    cfg["CapsTap"] := NormalizeAction(IniRead(IniFile, "CapsLock", "Tap", d["CapsTap"]), TapIds, d["CapsTap"])
+    cfg["CapsDouble"] := NormalizeAction(IniRead(IniFile, "CapsLock", "Double", d["CapsDouble"]), TapIds, d["CapsDouble"])
+    cfg["CapsHold"] := NormalizeAction(IniRead(IniFile, "CapsLock", "Hold", d["CapsHold"]), HoldIds, d["CapsHold"])
     cfg["DoubleMs"] := Integer(IniRead(IniFile, "Timing", "DoubleMs", d["DoubleMs"]))
     cfg["HoldMs"] := Integer(IniRead(IniFile, "Timing", "HoldMs", d["HoldMs"]))
     for key in KeyList
-        cfg[key] := ValidName(IniRead(IniFile, "Keys", key, d[key]), ActionNames, d[key])
-    if (!legacyEnabled) {  ; 舊版取消勾選＝Caps 全部還原
-        cfg["CapsTap"] := "維持原功能"
-        cfg["CapsDouble"] := "維持原功能"
-        cfg["CapsHold"] := "維持原功能"
+        cfg[key] := NormalizeAction(IniRead(IniFile, "Keys", key, d[key]), ActionIds, d[key])
+    if (!legacyEnabled) {  ; 舊版取消勾選＝Caps 全部還原 / old unchecked box = Caps fully original
+        cfg["CapsTap"] := "original"
+        cfg["CapsDouble"] := "original"
+        cfg["CapsHold"] := "original"
     }
 }
 
 SaveCfg() {
     global cfg, IniFile, KeyList
-    IniDelete(IniFile, "CapsLock", "Enabled")  ; 舊版勾選欄位，清除避免重複遷移
+    IniDelete(IniFile, "CapsLock", "Enabled")  ; 舊版勾選欄位，清除避免重複遷移 / drop legacy field
+    IniWrite(cfg["Language"], IniFile, "General", "Language")
     IniWrite(cfg["CapsTap"], IniFile, "CapsLock", "Tap")
     IniWrite(cfg["CapsDouble"], IniFile, "CapsLock", "Double")
     IniWrite(cfg["CapsHold"], IniFile, "CapsLock", "Hold")
@@ -90,32 +203,33 @@ SaveCfg() {
         IniWrite(cfg[key], IniFile, "Keys", key)
 }
 
-; ---------- 動作執行 ----------
-ExecuteAction(name) {
-    switch name {
-        case "維持原功能": SetCapsLockState(!GetKeyState("CapsLock", "T"))
-        case "中英切換": Send("^{Space}")
-        case "大小寫鎖定": SetCapsLockState(!GetKeyState("CapsLock", "T"))
-        case "全選": Send("^a")
-        case "複製": Send("^c")
-        case "貼上": Send("^v")
-        case "剪下": Send("^x")
-        case "復原": Send("^z")
-        case "重做": Send("^y")
-        case "儲存": Send("^s")
-        case "尋找": Send("^f")
-        case "取代": Send("^h")
-        case "列印": Send("^p")
-        case "右鍵選單": Send("+{F10}")
-        case "Esc": Send("{Esc}")
-        case "Enter": Send("{Enter}")
-        case "Backspace": Send("{BS}")
-        case "Delete": Send("{Del}")
-        case "Tab": Send("{Tab}")
-        case "顯示桌面": Send("#d")
-        case "截圖": Send("#+s")
-        case "鎖定電腦": DllCall("LockWorkStation")
-        ; 維持原功能／無作用：什麼都不做
+; ---------- 動作執行 / Action execution ----------
+ExecuteAction(id) {
+    switch id {
+        case "original": SetCapsLockState(!GetKeyState("CapsLock", "T"))
+        case "ime_toggle": Send("^{Space}")
+        case "caps_toggle": SetCapsLockState(!GetKeyState("CapsLock", "T"))
+        case "select_all": Send("^a")
+        case "copy": Send("^c")
+        case "paste": Send("^v")
+        case "cut": Send("^x")
+        case "undo": Send("^z")
+        case "redo": Send("^y")
+        case "save": Send("^s")
+        case "find": Send("^f")
+        case "replace": Send("^h")
+        case "print": Send("^p")
+        case "context_menu": Send("+{F10}")
+        case "esc": Send("{Esc}")
+        case "enter": Send("{Enter}")
+        case "backspace": Send("{BS}")
+        case "delete": Send("{Del}")
+        case "tab": Send("{Tab}")
+        case "show_desktop": Send("#d")
+        case "screenshot": Send("#+s")
+        case "lock_pc": DllCall("LockWorkStation")
+        ; original／disabled：什麼都不做（original 只在 Caps 單按時到這裡）
+        ; original / disabled: do nothing (original only reaches here via Caps tap)
     }
 }
 
@@ -125,17 +239,17 @@ MakeKeyHandler(key) {
 
 ApplyHotkeys() {
     global cfg, Paused, KeyList
-    capsIdle := (cfg["CapsTap"] = "維持原功能"
-        && (cfg["CapsDouble"] = "維持原功能" || cfg["CapsDouble"] = "無作用（停用）")
-        && (cfg["CapsHold"] = "維持原功能" || cfg["CapsHold"] = "無作用（停用）"))
+    capsIdle := (cfg["CapsTap"] = "original"
+        && (cfg["CapsDouble"] = "original" || cfg["CapsDouble"] = "disabled")
+        && (cfg["CapsHold"] = "original" || cfg["CapsHold"] = "disabled"))
     Hotkey("$*CapsLock", CapsHandler, (!Paused && !capsIdle) ? "On" : "Off")
     for key in KeyList {
-        active := (!Paused && cfg[key] != "維持原功能")
+        active := (!Paused && cfg[key] != "original")
         Hotkey(key, MakeKeyHandler(key), active ? "On" : "Off")
     }
 }
 
-; ---------- CapsLock 三段式 ----------
+; ---------- CapsLock 三段式 / CapsLock tap, double-tap, hold ----------
 otherKeyPressed := false
 ih := InputHook("V")
 ih.KeyOpt("{All}", "N")
@@ -143,7 +257,7 @@ ih.OnKeyDown := OnAnyKeyDown
 
 OnAnyKeyDown(ihObj, vk, sc) {
     global otherKeyPressed
-    if (vk != 0x14)  ; 0x14 = CapsLock 本身
+    if (vk != 0x14)  ; 0x14 = CapsLock 本身 / CapsLock itself
         otherKeyPressed := true
 }
 
@@ -164,10 +278,10 @@ CapsHandler(*) {
     holdAction := cfg["CapsHold"]
     modKey := ""
     switch holdAction {
-        case "按住當 Ctrl": modKey := "LControl"
-        case "按住當 Shift": modKey := "LShift"
-        case "按住當 Alt": modKey := "LAlt"
-        case "按住當 Win": modKey := "LWin"
+        case "hold_ctrl": modKey := "LControl"
+        case "hold_shift": modKey := "LShift"
+        case "hold_alt": modKey := "LAlt"
+        case "hold_win": modKey := "LWin"
     }
     otherKeyPressed := false
     ih.Start()
@@ -185,19 +299,19 @@ CapsHandler(*) {
     ih.Stop()
 
     if (otherKeyPressed)
-        return  ; 期間按了其他鍵，修飾鍵角色已完成，不觸發單按／雙擊／長按動作
+        return  ; 期間按了其他鍵，修飾鍵角色已完成 / another key was used; modifier role done
     if (duration >= cfg["HoldMs"]) {
-        if (modKey = "" && holdAction != "維持原功能" && holdAction != "無作用（停用）")
+        if (modKey = "" && holdAction != "original" && holdAction != "disabled")
             ExecuteAction(holdAction)
         return
     }
     if (count = 2) {
-        if (cfg["CapsDouble"] != "維持原功能" && cfg["CapsDouble"] != "無作用（停用）")
+        if (cfg["CapsDouble"] != "original" && cfg["CapsDouble"] != "disabled")
             ExecuteAction(cfg["CapsDouble"])
         return
     }
-    if (cfg["CapsDouble"] = "無作用（停用）" || cfg["CapsDouble"] = "維持原功能") {
-        ExecuteAction(cfg["CapsTap"])  ; 沒設雙擊，單按立即觸發
+    if (cfg["CapsDouble"] = "disabled" || cfg["CapsDouble"] = "original") {
+        ExecuteAction(cfg["CapsTap"])  ; 沒設雙擊，單按立即觸發 / no double-tap: fire tap now
         return
     }
     pendingTap := true
@@ -205,57 +319,63 @@ CapsHandler(*) {
     SetTimer(ExecutePendingTap, -delay)
 }
 
-; ---------- 設定畫面 ----------
+; ---------- 設定畫面 / Settings window ----------
 ShowSettings(*) {
-    global settingsGui, guiCtrls, cfg, KeyList, KeyLabels
-    global ActionNames, TapNames, HoldNames
+    global settingsGui, guiCtrls, cfg, KeyList
+    global ActionIds, TapIds, HoldIds
     if (settingsGui != "") {
         settingsGui.Show()
         return
     }
-    g := Gui(, "FKeyStudio 功能鍵工作室 — 設定（v1.0.0）")
+    g := Gui(, L("title"))
     g.SetFont("s10", "Microsoft JhengHei")
     guiCtrls := Map()
 
-    g.AddText("x10 y10 w90", "按鍵")
-    g.AddText("x105 y10 w140", "單按")
-    g.AddText("x250 y10 w140", "雙擊")
-    g.AddText("x395 y10 w150", "長按")
+    g.AddText("x10 y13 w120", L("language"))
+    langCtrl := g.AddDropDownList("x135 y10 w180", ["中文（繁體）", "English"])
+    langCtrl.Choose(cfg["Language"] = "en" ? 2 : 1)
+    langCtrl.OnEvent("Change", OnLanguageChange)
+    guiCtrls["Language"] := langCtrl
 
-    y := 36
+    g.AddText("x10 y44 w90", L("key"))
+    g.AddText("x105 y44 w140", L("tap"))
+    g.AddText("x250 y44 w140", L("double"))
+    g.AddText("x395 y44 w150", L("hold"))
+
+    y := 70
     g.AddText("x10 y" y " w90", "CapsLock")
-    guiCtrls["CapsTap"] := g.AddDropDownList("x105 y" (y - 3) " w140", TapNames)
-    guiCtrls["CapsDouble"] := g.AddDropDownList("x250 y" (y - 3) " w140", TapNames)
-    guiCtrls["CapsHold"] := g.AddDropDownList("x395 y" (y - 3) " w150", HoldNames)
+    guiCtrls["CapsTap"] := g.AddDropDownList("x105 y" (y - 3) " w140", LabelsFor(TapIds))
+    guiCtrls["CapsDouble"] := g.AddDropDownList("x250 y" (y - 3) " w140", LabelsFor(TapIds))
+    guiCtrls["CapsHold"] := g.AddDropDownList("x395 y" (y - 3) " w150", LabelsFor(HoldIds))
     y += 30
 
+    keyLabels := Map("MButton", L("middle"), "XButton1", L("side1"), "XButton2", L("side2"))
     for key in KeyList {
-        label := KeyLabels.Has(key) ? KeyLabels[key] : key
+        label := keyLabels.Has(key) ? keyLabels[key] : key
         g.AddText("x10 y" y " w90", label)
-        guiCtrls[key] := g.AddDropDownList("x105 y" (y - 3) " w140", ActionNames)
+        guiCtrls[key] := g.AddDropDownList("x105 y" (y - 3) " w140", LabelsFor(ActionIds))
         g.AddText("x250 y" y " w140 cGray", "—")
         g.AddText("x395 y" y " w150 cGray", "—")
         y += 28
     }
 
     y += 6
-    g.AddText("x10 y" y " w90", "雙擊間隔")
+    g.AddText("x10 y" y " w90", L("doubleMs"))
     guiCtrls["DoubleMs"] := g.AddEdit("x105 y" (y - 3) " w60 Number")
     g.AddText("x170 y" y " w40", "ms")
-    g.AddText("x250 y" y " w90", "長按判定")
+    g.AddText("x250 y" y " w90", L("holdMs"))
     guiCtrls["HoldMs"] := g.AddEdit("x345 y" (y - 3) " w60 Number")
     g.AddText("x410 y" y " w40", "ms")
     y += 34
-    g.AddText("x10 y" y " w540 cGray"
-        , "提醒：雙擊有設定動作時，單按會延遲約 0.3 秒才觸發；F 鍵改掉會失去原功能（如 F2 重新命名、F5 重新整理）。")
+    g.AddText("x10 y" y " w540 cGray", L("reminder"))
     y += 40
-    btnApply := g.AddButton("x105 y" y " w120 h32 Default", "套用並儲存")
+    btnApply := g.AddButton("x105 y" y " w120 h32 Default", L("apply"))
     btnApply.OnEvent("Click", ApplySettings)
-    btnPreset := g.AddButton("x235 y" y " w100 h32", "作者預設")
+    btnPreset := g.AddButton("x235 y" y " w100 h32", L("preset"))
     btnPreset.OnEvent("Click", (*) => LoadPreset(false))
-    btnReset := g.AddButton("x345 y" y " w100 h32", "全部還原")
+    btnReset := g.AddButton("x345 y" y " w100 h32", L("reset"))
     btnReset.OnEvent("Click", (*) => LoadPreset(true))
-    btnClose := g.AddButton("x455 y" y " w90 h32", "關閉")
+    btnClose := g.AddButton("x455 y" y " w90 h32", L("close"))
     btnClose.OnEvent("Click", CloseSettings)
 
     g.OnEvent("Close", OnSettingsClose)
@@ -265,28 +385,48 @@ ShowSettings(*) {
 }
 
 RefreshControls() {
-    global guiCtrls, cfg, KeyList
-    guiCtrls["CapsTap"].Choose(cfg["CapsTap"])
-    guiCtrls["CapsDouble"].Choose(cfg["CapsDouble"])
-    guiCtrls["CapsHold"].Choose(cfg["CapsHold"])
+    global guiCtrls, cfg, KeyList, TapIds, HoldIds, ActionIds
+    guiCtrls["CapsTap"].Choose(IndexOf(TapIds, cfg["CapsTap"]))
+    guiCtrls["CapsDouble"].Choose(IndexOf(TapIds, cfg["CapsDouble"]))
+    guiCtrls["CapsHold"].Choose(IndexOf(HoldIds, cfg["CapsHold"]))
     guiCtrls["DoubleMs"].Value := cfg["DoubleMs"]
     guiCtrls["HoldMs"].Value := cfg["HoldMs"]
     for key in KeyList
-        guiCtrls[key].Choose(cfg[key])
+        guiCtrls[key].Choose(IndexOf(ActionIds, cfg[key]))
 }
 
-ApplySettings(*) {
-    global guiCtrls, cfg, KeyList
-    cfg["CapsTap"] := guiCtrls["CapsTap"].Text
-    cfg["CapsDouble"] := guiCtrls["CapsDouble"].Text
-    cfg["CapsHold"] := guiCtrls["CapsHold"].Text
+; 把畫面上的選擇讀回 cfg（不存檔）/ Read controls back into cfg (no save)
+ReadControls() {
+    global guiCtrls, cfg, KeyList, TapIds, HoldIds, ActionIds
+    cfg["CapsTap"] := TapIds[Max(1, guiCtrls["CapsTap"].Value)]
+    cfg["CapsDouble"] := TapIds[Max(1, guiCtrls["CapsDouble"].Value)]
+    cfg["CapsHold"] := HoldIds[Max(1, guiCtrls["CapsHold"].Value)]
     cfg["DoubleMs"] := ClampMs(guiCtrls["DoubleMs"].Value, 300)
     cfg["HoldMs"] := ClampMs(guiCtrls["HoldMs"].Value, 250)
     for key in KeyList
-        cfg[key] := guiCtrls[key].Text
+        cfg[key] := ActionIds[Max(1, guiCtrls[key].Value)]
+}
+
+OnLanguageChange(ctrl, *) {
+    global cfg, settingsGui
+    ReadControls()  ; 保留畫面上未套用的選擇 / keep unapplied choices on screen
+    cfg["Language"] := (ctrl.Value = 2) ? "en" : "zh"
     SaveCfg()
     ApplyHotkeys()
-    ShowNotice("FKeyStudio：設定已套用並儲存")
+    BuildTrayMenu()
+    g := settingsGui
+    settingsGui := ""
+    if (g != "")
+        g.Destroy()
+    ShowSettings()
+    ShowNotice(L("langDone"))
+}
+
+ApplySettings(*) {
+    ReadControls()
+    SaveCfg()
+    ApplyHotkeys()
+    ShowNotice(L("applied"))
 }
 
 ClampMs(value, fallback) {
@@ -315,21 +455,24 @@ CloseSettings(*) {
 
 LoadPreset(allOriginal) {
     global cfg, KeyList
+    lang := cfg["Language"]  ; 預設／還原不改語言 / preset & reset keep the language
     cfg := DefaultCfg()
+    cfg["Language"] := lang
     if (allOriginal) {
-        cfg["CapsTap"] := "維持原功能"
-        cfg["CapsDouble"] := "維持原功能"
-        cfg["CapsHold"] := "維持原功能"
+        cfg["CapsTap"] := "original"
+        cfg["CapsDouble"] := "original"
+        cfg["CapsHold"] := "original"
         for key in KeyList
-            cfg[key] := "維持原功能"
+            cfg[key] := "original"
     }
     RefreshControls()
     SaveCfg()
     ApplyHotkeys()
-    ShowNotice("FKeyStudio：" (allOriginal ? "已全部還原" : "已套用作者預設"))
+    ShowNotice(allOriginal ? L("resetDone") : L("presetDone"))
 }
 
 ; ---------- 短暫提示（大字，2 秒自動消失） ----------
+; ---------- Brief notice (large text, auto-hides after 2s) ----------
 noticeGui := ""
 
 ShowNotice(text) {
@@ -356,35 +499,41 @@ HideNotice() {
     }
 }
 
-; ---------- 系統匣與暫停 ----------
+; ---------- 系統匣與暫停 / Tray menu and pause ----------
+BuildTrayMenu() {
+    global Paused
+    A_IconTip := L("trayTip")
+    A_TrayMenu.Delete()
+    A_TrayMenu.Add(L("openSettings"), ShowSettings)
+    A_TrayMenu.Add(L("pause"), TogglePause)
+    A_TrayMenu.Add()
+    A_TrayMenu.Add(L("exit"), (*) => ExitApp())
+    A_TrayMenu.Default := L("openSettings")
+    if (Paused)
+        A_TrayMenu.Check(L("pause"))
+}
+
 TogglePause(*) {
     global Paused
     Paused := !Paused
     ApplyHotkeys()
     if (Paused)
-        A_TrayMenu.Check("暫停置換")
+        A_TrayMenu.Check(L("pause"))
     else
-        A_TrayMenu.Uncheck("暫停置換")
-    ShowNotice("FKeyStudio：" (Paused ? "已暫停全部置換" : "已啟用置換"))
+        A_TrayMenu.Uncheck(L("pause"))
+    ShowNotice(Paused ? L("paused") : L("resumed"))
 }
 
 ^!p::TogglePause()
 
-A_IconTip := "FKeyStudio 功能鍵工作室（v1.0.0）"
-A_TrayMenu.Delete()
-A_TrayMenu.Add("開啟設定", ShowSettings)
-A_TrayMenu.Add("暫停置換", TogglePause)
-A_TrayMenu.Add()
-A_TrayMenu.Add("結束", (*) => ExitApp())
-A_TrayMenu.Default := "開啟設定"
-
-; ---------- 啟動 ----------
+; ---------- 啟動 / Startup ----------
 if (!FileExist(IniFile) && FileExist(OldIniFile))
     FileCopy(OldIniFile, IniFile)
 firstRun := !FileExist(IniFile)
 LoadCfg()
-if (firstRun)
-    SaveCfg()
+if (firstRun || cfgMigrated)
+    SaveCfg()  ; 首次執行或舊中文設定轉代號後寫回 / first run, or persist ID migration
+BuildTrayMenu()
 ApplyHotkeys()
 if (firstRun)
     ShowSettings()
