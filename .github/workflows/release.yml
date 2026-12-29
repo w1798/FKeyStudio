@@ -1,6 +1,7 @@
 name: Release
 
 # 發布 Release 時自動編譯 exe 並附上 zip；也可手動補跑（填 tag）。
+# On release publish: compile the exe and attach the zip. Can also be run manually with a tag.
 # 注意：不要再加 tag push 觸發，雙觸發會互相打架（ChalkLayer 經驗）。
 on:
   release:
@@ -8,8 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and attach files to (e.g. v1.0.0)"
-        required: true
+        description: "Release tag (e.g. v1.0.1); leave empty for a test build from main"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -28,18 +30,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || 'main' }}
 
       - name: Check version matches tag
         shell: pwsh
         run: |
-          $tagVer = $env:TAG -replace '^v',''
           $src = Get-Content FKeyStudio.ahk -Raw
-          if ($src -notmatch '功能鍵工作室 v([0-9]+\.[0-9]+\.[0-9]+)') { throw "找不到腳本版號" }
+          if ($src -notmatch '功能鍵工作室 v([0-9]+\.[0-9]+\.[0-9]+(?:t[0-9]+)?)') { throw "找不到腳本版號" }
           $srcVer = $Matches[1]
-          Write-Host "tag=$tagVer script=$srcVer"
-          if ($tagVer -ne $srcVer) { throw "版號不一致：tag $tagVer vs 腳本 $srcVer，先改腳本版號再發布" }
-          "VER=$tagVer" >> $env:GITHUB_ENV
+          if ($env:TAG) {
+            $tagVer = $env:TAG -replace '^v',''
+            Write-Host "tag=$tagVer script=$srcVer"
+            if ($tagVer -ne $srcVer) { throw "版號不一致：tag $tagVer vs 腳本 $srcVer，先改腳本版號再發布" }
+            "VER=$tagVer" >> $env:GITHUB_ENV
+          } else {
+            Write-Host "test build from main, script=$srcVer"
+            "VER=$srcVer" >> $env:GITHUB_ENV
+          }
 
       - name: Download AutoHotkey and Ahk2Exe
         shell: pwsh
@@ -72,10 +79,34 @@ jobs:
         shell: pwsh
         run: |
           $zip = "FKeyStudio-$env:VER-win-x64.zip"
-          Compress-Archive -Path FKeyStudio.exe, README.md -DestinationPath $zip
+          Compress-Archive -Path FKeyStudio.exe, README.md, README_EN.md -DestinationPath $zip
           "ZIP=$zip" >> $env:GITHUB_ENV
+          # Windows 7 版：exe 旁附 UCRT DLL（Win7 原始版缺 UCRT，免裝 SP1 即可執行）
+          # Windows 7 package: bundle UCRT DLLs next to the exe (stock Win7 lacks UCRT; no SP1 needed)
+          $ucrt = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Redist\*\ucrt\DLLs\x64" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ucrt) { $ucrt = Get-Item "C:\Program Files (x86)\Windows Kits\10\Redist\ucrt\DLLs\x64" -ErrorAction SilentlyContinue }
+          if (-not $ucrt) { throw "找不到 UCRT DLL 目錄" }
+          New-Item -ItemType Directory win7pkg | Out-Null
+          Copy-Item FKeyStudio.exe, README.md, README_EN.md win7pkg
+          Copy-Item "$($ucrt.FullName)\*.dll" win7pkg
+          $zip7 = "FKeyStudio-$env:VER-win7-x64.zip"
+          Compress-Archive -Path win7pkg\* -DestinationPath $zip7
+          "ZIP7=$zip7" >> $env:GITHUB_ENV
 
       - name: Attach to release
+        if: env.TAG != ''
         shell: pwsh
         run: |
-          gh release upload $env:TAG $env:ZIP FKeyStudio.ahk --clobber
+          gh release upload $env:TAG $env:ZIP $env:ZIP7 FKeyStudio.ahk --clobber
+
+      # 測試版（手動執行且 tag 留空）：只上傳 artifact 下載，不建 Release
+      # Test build (manual run, empty tag): upload artifacts only, no release
+      - name: Upload test build artifact
+        if: env.TAG == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: FKeyStudio-${{ env.VER }}-test
+          path: |
+            ${{ env.ZIP }}
+            ${{ env.ZIP7 }}
+            FKeyStudio.ahk
