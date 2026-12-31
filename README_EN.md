@@ -8,6 +8,7 @@ Remap CapsLock, F1–F12, and mouse buttons to the actions you actually use, wit
 
 - **CapsLock, three ways**: tap, double-tap, and hold each do something different (for example: tap to toggle the IME, double-tap for Caps Lock, hold as Ctrl)
 - **F1–F12, mouse middle and side buttons**: pick an action for each key from a dropdown list
+- **Launch a program**: set any of F1–F12 to "Launch program..." and pick an executable to open with that key
 - **Built-in everyday actions**: IME toggle, Caps Lock toggle, select all, copy, paste, cut, save, find, context menu, screenshot, and more
 - Settings take effect **immediately** and are stored in `FKeyStudio.ini` next to the program
 - Lives in the system tray; `Ctrl+Alt+P` pauses / resumes all remapping
@@ -42,6 +43,8 @@ Note: when CapsLock double-tap has an action, a single tap waits about 0.3 secon
 Windows 7 / 10 / 11 (64-bit; use the win7 zip on Windows 7)
 
 ## Version history
+
+- **v1.0.2** (2027-01-01): F1–F12 can now launch a chosen program.
 
 - **v1.0.1** (2026-12-29): Chinese / English UI switch (Chinese by default); the settings file now stores English action IDs, and older Chinese settings are converted automatically; added a Windows 7 zip with bundled UCRT DLLs (no SP1 needed).
 - **v1.0.0** (2026-12-27): First release. CapsLock tap / double-tap / hold, customizable F1–F12 and mouse middle/side buttons, graphical settings, instant apply, system tray.

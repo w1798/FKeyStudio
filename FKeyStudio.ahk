@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 ; ============================================================
-; FKeyStudio 功能鍵工作室 v1.0.1
+; FKeyStudio 功能鍵工作室 v1.0.2
 ; ============================================================
 ; 使用說明：
 ;   - 第一次執行會開啟設定畫面，之後常駐系統匣，雙擊圖示開設定。
@@ -9,6 +9,7 @@
 ;     F1–F12、滑鼠中鍵與側鍵可設定單按動作。
 ;   - 設定存在同目錄 FKeyStudio.ini，套用後即時生效。
 ;   - 設定畫面上方可切換介面語言（中文／English），預設中文。
+;   - F1–F12 可選「啟動程式…」，挑一個執行檔，按下該鍵就開啟。
 ;   - Ctrl+Alt+P 暫停／啟用全部置換。
 ;   - 注意：雙擊有設定動作時，單按要等確認不是雙擊才觸發，
 ;     會有約 0.3 秒延遲；雙擊設「維持原功能／無作用」則單按立即觸發。
@@ -22,6 +23,7 @@
 ;     and take effect immediately when applied.
 ;   - Switch the UI language (中文 / English) at the top of the
 ;     settings window. Chinese is the default.
+;   - F1-F12 can be set to "Launch program..." to open an executable.
 ;   - Ctrl+Alt+P pauses / resumes all remapping.
 ;   - Note: if double-tap has an action, a single tap waits about
 ;     0.3s to make sure it is not a double-tap. Set double-tap to
@@ -35,6 +37,8 @@ ActionIds := ["original", "disabled", "ime_toggle", "caps_toggle"
     , "replace", "print", "context_menu", "esc", "enter", "backspace"
     , "delete", "tab", "show_desktop", "screenshot", "lock_pc"]
 TapIds := ActionIds  ; Caps 單按／雙擊與其他鍵同一份清單 / Caps tap & double-tap share this list
+FKeyIds := ActionIds.Clone()
+FKeyIds.Push("launch")  ; 只有 F1–F12 可啟動程式 / only F1-F12 can launch a program
 HoldIds := ["original", "disabled", "hold_ctrl", "hold_shift"
     , "hold_alt", "hold_win"]
 for i, id in ActionIds
@@ -50,6 +54,7 @@ LabelZh := Map(
     , "esc", "Esc", "enter", "Enter", "backspace", "Backspace"
     , "delete", "Delete", "tab", "Tab", "show_desktop", "顯示桌面"
     , "screenshot", "截圖", "lock_pc", "鎖定電腦"
+    , "launch", "啟動程式…"
     , "hold_ctrl", "按住當 Ctrl", "hold_shift", "按住當 Shift"
     , "hold_alt", "按住當 Alt", "hold_win", "按住當 Win")
 LabelEn := Map(
@@ -61,6 +66,7 @@ LabelEn := Map(
     , "esc", "Esc", "enter", "Enter", "backspace", "Backspace"
     , "delete", "Delete", "tab", "Tab", "show_desktop", "Show desktop"
     , "screenshot", "Screenshot", "lock_pc", "Lock PC"
+    , "launch", "Launch program..."
     , "hold_ctrl", "Hold as Ctrl", "hold_shift", "Hold as Shift"
     , "hold_alt", "Hold as Alt", "hold_win", "Hold as Win")
 
@@ -73,8 +79,8 @@ for id, name in LabelZh
 ; ---------- 介面文字 / UI strings ----------
 Str := Map(
     "zh", Map(
-        "title", "FKeyStudio 功能鍵工作室 — 設定（v1.0.1）"
-        , "trayTip", "FKeyStudio 功能鍵工作室（v1.0.1）"
+        "title", "FKeyStudio 功能鍵工作室 — 設定（v1.0.2）"
+        , "trayTip", "FKeyStudio 功能鍵工作室（v1.0.2）"
         , "language", "語言 / Language"
         , "key", "按鍵", "tap", "單按", "double", "雙擊", "hold", "長按"
         , "middle", "滑鼠中鍵", "side1", "滑鼠側鍵1", "side2", "滑鼠側鍵2"
@@ -88,10 +94,13 @@ Str := Map(
         , "resetDone", "FKeyStudio：已全部還原"
         , "paused", "FKeyStudio：已暫停全部置換"
         , "resumed", "FKeyStudio：已啟用置換"
-        , "langDone", "FKeyStudio：語言已切換為中文"),
+        , "langDone", "FKeyStudio：語言已切換為中文"
+        , "launchPick", "選擇要啟動的程式"
+        , "launchMissing", "FKeyStudio：找不到程式 "
+        , "launchNone", "（尚未選擇程式，點此選擇）"),
     "en", Map(
-        "title", "FKeyStudio — Settings (v1.0.1)"
-        , "trayTip", "FKeyStudio (v1.0.1)"
+        "title", "FKeyStudio — Settings (v1.0.2)"
+        , "trayTip", "FKeyStudio (v1.0.2)"
         , "language", "語言 / Language"
         , "key", "Key", "tap", "Tap", "double", "Double-tap", "hold", "Hold"
         , "middle", "Mouse middle", "side1", "Mouse side 1", "side2", "Mouse side 2"
@@ -105,7 +114,10 @@ Str := Map(
         , "resetDone", "FKeyStudio: all keys reset"
         , "paused", "FKeyStudio: remapping paused"
         , "resumed", "FKeyStudio: remapping resumed"
-        , "langDone", "FKeyStudio: language switched to English"))
+        , "langDone", "FKeyStudio: language switched to English"
+        , "launchPick", "Choose a program to launch"
+        , "launchMissing", "FKeyStudio: program not found: "
+        , "launchNone", "(no program chosen; click to choose)"))
 
 L(key) {
     global cfg, Str
@@ -128,8 +140,17 @@ IndexOf(list, value) {
     return 1
 }
 
-KeyList := ["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"
-    , "MButton", "XButton1", "XButton2"]
+FKeys := ["F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"]
+KeyList := FKeys.Clone()
+KeyList.Push("MButton", "XButton1", "XButton2")
+
+IsFKey(key) {
+    global FKeys
+    for k in FKeys
+        if (k = key)
+            return true
+    return false
+}
 
 IniFile := A_ScriptDir "\FKeyStudio.ini"
 OldIniFile := A_ScriptDir "\KeyRemap.ini"  ; 舊名設定檔，首次執行自動搬移 / old-name ini, moved on first run
@@ -142,7 +163,7 @@ pendingTap := false
 
 ; ---------- 預設值（作者預設） / Defaults (author preset) ----------
 DefaultCfg() {
-    global KeyList
+    global KeyList, FKeys
     d := Map()
     d["Language"] := "zh"
     d["CapsTap"] := "ime_toggle"
@@ -154,6 +175,8 @@ DefaultCfg() {
         ,"F6","save","F7","cut","F8","context_menu","MButton","context_menu")
     for key in KeyList
         d[key] := defaults.Has(key) ? defaults[key] : "original"
+    for key in FKeys
+        d[key "_Path"] := ""
     return d
 }
 
@@ -170,7 +193,7 @@ NormalizeAction(value, ids, fallback) {
 }
 
 LoadCfg() {
-    global cfg, IniFile, KeyList, TapIds, HoldIds, ActionIds
+    global cfg, IniFile, KeyList, FKeys, TapIds, HoldIds, ActionIds, FKeyIds
     d := DefaultCfg()
     cfg := Map()
     lang := IniRead(IniFile, "General", "Language", d["Language"])
@@ -182,7 +205,10 @@ LoadCfg() {
     cfg["DoubleMs"] := Integer(IniRead(IniFile, "Timing", "DoubleMs", d["DoubleMs"]))
     cfg["HoldMs"] := Integer(IniRead(IniFile, "Timing", "HoldMs", d["HoldMs"]))
     for key in KeyList
-        cfg[key] := NormalizeAction(IniRead(IniFile, "Keys", key, d[key]), ActionIds, d[key])
+        cfg[key] := NormalizeAction(IniRead(IniFile, "Keys", key, d[key])
+            , IsFKey(key) ? FKeyIds : ActionIds, d[key])
+    for key in FKeys
+        cfg[key "_Path"] := IniRead(IniFile, "Keys", key "_Path", "")
     if (!legacyEnabled) {  ; 舊版取消勾選＝Caps 全部還原 / old unchecked box = Caps fully original
         cfg["CapsTap"] := "original"
         cfg["CapsDouble"] := "original"
@@ -191,7 +217,7 @@ LoadCfg() {
 }
 
 SaveCfg() {
-    global cfg, IniFile, KeyList
+    global cfg, IniFile, KeyList, FKeys
     IniDelete(IniFile, "CapsLock", "Enabled")  ; 舊版勾選欄位，清除避免重複遷移 / drop legacy field
     IniWrite(cfg["Language"], IniFile, "General", "Language")
     IniWrite(cfg["CapsTap"], IniFile, "CapsLock", "Tap")
@@ -201,10 +227,13 @@ SaveCfg() {
     IniWrite(cfg["HoldMs"], IniFile, "Timing", "HoldMs")
     for key in KeyList
         IniWrite(cfg[key], IniFile, "Keys", key)
+    for key in FKeys
+        IniWrite(cfg[key "_Path"], IniFile, "Keys", key "_Path")
 }
 
 ; ---------- 動作執行 / Action execution ----------
-ExecuteAction(id) {
+ExecuteAction(id, key := "") {
+    global cfg
     switch id {
         case "original": SetCapsLockState(!GetKeyState("CapsLock", "T"))
         case "ime_toggle": Send("^{Space}")
@@ -228,13 +257,23 @@ ExecuteAction(id) {
         case "show_desktop": Send("#d")
         case "screenshot": Send("#+s")
         case "lock_pc": DllCall("LockWorkStation")
+        case "launch":
+            path := (key != "") ? cfg[key "_Path"] : ""
+            if (path = "" || !FileExist(path)) {
+                ShowNotice(L("launchMissing") path)
+                return
+            }
+            SplitPath(path, , &dir)
+            try Run('"' path '"', dir)
+            catch
+                ShowNotice(L("launchMissing") path)
         ; original／disabled：什麼都不做（original 只在 Caps 單按時到這裡）
         ; original / disabled: do nothing (original only reaches here via Caps tap)
     }
 }
 
 MakeKeyHandler(key) {
-    return (*) => ExecuteAction(cfg[key])
+    return (*) => ExecuteAction(cfg[key], key)
 }
 
 ApplyHotkeys() {
@@ -322,7 +361,7 @@ CapsHandler(*) {
 ; ---------- 設定畫面 / Settings window ----------
 ShowSettings(*) {
     global settingsGui, guiCtrls, cfg, KeyList
-    global ActionIds, TapIds, HoldIds
+    global ActionIds, FKeyIds, TapIds, HoldIds
     if (settingsGui != "") {
         settingsGui.Show()
         return
@@ -353,9 +392,17 @@ ShowSettings(*) {
     for key in KeyList {
         label := keyLabels.Has(key) ? keyLabels[key] : key
         g.AddText("x10 y" y " w90", label)
-        guiCtrls[key] := g.AddDropDownList("x105 y" (y - 3) " w140", LabelsFor(ActionIds))
-        g.AddText("x250 y" y " w140 cGray", "—")
-        g.AddText("x395 y" y " w150 cGray", "—")
+        if (IsFKey(key)) {
+            guiCtrls[key] := g.AddDropDownList("x105 y" (y - 3) " w140", LabelsFor(FKeyIds))
+            guiCtrls[key].OnEvent("Change", MakeLaunchHandler(key))
+            pathCtrl := g.AddText("x250 y" y " w295 cGray", "")
+            pathCtrl.OnEvent("Click", MakePickHandler(key))
+            guiCtrls[key "Path"] := pathCtrl
+        } else {
+            guiCtrls[key] := g.AddDropDownList("x105 y" (y - 3) " w140", LabelsFor(ActionIds))
+            g.AddText("x250 y" y " w140 cGray", "—")
+            g.AddText("x395 y" y " w150 cGray", "—")
+        }
         y += 28
     }
 
@@ -385,26 +432,87 @@ ShowSettings(*) {
 }
 
 RefreshControls() {
-    global guiCtrls, cfg, KeyList, TapIds, HoldIds, ActionIds
+    global guiCtrls, cfg, KeyList, TapIds, HoldIds, ActionIds, FKeyIds
     guiCtrls["CapsTap"].Choose(IndexOf(TapIds, cfg["CapsTap"]))
     guiCtrls["CapsDouble"].Choose(IndexOf(TapIds, cfg["CapsDouble"]))
     guiCtrls["CapsHold"].Choose(IndexOf(HoldIds, cfg["CapsHold"]))
     guiCtrls["DoubleMs"].Value := cfg["DoubleMs"]
     guiCtrls["HoldMs"].Value := cfg["HoldMs"]
-    for key in KeyList
-        guiCtrls[key].Choose(IndexOf(ActionIds, cfg[key]))
+    for key in KeyList {
+        guiCtrls[key].Choose(IndexOf(IsFKey(key) ? FKeyIds : ActionIds, cfg[key]))
+        if (IsFKey(key))
+            UpdatePathLabel(key)
+    }
 }
 
 ; 把畫面上的選擇讀回 cfg（不存檔）/ Read controls back into cfg (no save)
 ReadControls() {
-    global guiCtrls, cfg, KeyList, TapIds, HoldIds, ActionIds
+    global guiCtrls, cfg, KeyList, TapIds, HoldIds, ActionIds, FKeyIds
     cfg["CapsTap"] := TapIds[Max(1, guiCtrls["CapsTap"].Value)]
     cfg["CapsDouble"] := TapIds[Max(1, guiCtrls["CapsDouble"].Value)]
     cfg["CapsHold"] := HoldIds[Max(1, guiCtrls["CapsHold"].Value)]
     cfg["DoubleMs"] := ClampMs(guiCtrls["DoubleMs"].Value, 300)
     cfg["HoldMs"] := ClampMs(guiCtrls["HoldMs"].Value, 250)
     for key in KeyList
-        cfg[key] := ActionIds[Max(1, guiCtrls[key].Value)]
+        cfg[key] := (IsFKey(key) ? FKeyIds : ActionIds)[Max(1, guiCtrls[key].Value)]
+}
+
+; 選「啟動程式…」時跳檔案選擇；取消且沒選過程式就退回維持原功能
+; Picking "Launch program..." opens a file dialog; cancelling with no
+; program chosen yet reverts the dropdown to Original function.
+MakeLaunchHandler(key) {
+    return (ctrl, *) => OnLaunchSelected(key, ctrl)
+}
+
+MakePickHandler(key) {
+    return (*) => OnPathLabelClick(key)
+}
+
+; 只有該鍵已選「啟動程式…」時，點路徑文字才重選；其他動作點了沒反應
+; Clicking the path text re-picks only when the key is set to launch.
+OnPathLabelClick(key) {
+    global guiCtrls, FKeyIds
+    if (FKeyIds[Max(1, guiCtrls[key].Value)] = "launch")
+        PickLaunchProgram(key)
+}
+
+OnLaunchSelected(key, ctrl) {
+    global FKeyIds, cfg
+    if (FKeyIds[Max(1, ctrl.Value)] != "launch") {
+        UpdatePathLabel(key)
+        return
+    }
+    if (!PickLaunchProgram(key) && cfg[key "_Path"] = "")
+        ctrl.Choose(1)  ; 取消且沒選過，退回維持原功能 / cancelled, revert
+    UpdatePathLabel(key)
+}
+
+PickLaunchProgram(key) {
+    global cfg, guiCtrls, FKeyIds
+    startDir := ""
+    if (cfg[key "_Path"] != "")
+        SplitPath(cfg[key "_Path"], , &startDir)
+    picked := FileSelect(3, startDir, L("launchPick") " (" key ")"
+        , "Programs (*.exe; *.bat; *.cmd; *.lnk; *.vbs)")
+    if (picked = "")
+        return false
+    cfg[key "_Path"] := picked
+    guiCtrls[key].Choose(IndexOf(FKeyIds, "launch"))
+    UpdatePathLabel(key)
+    return true
+}
+
+UpdatePathLabel(key) {
+    global cfg, guiCtrls, FKeyIds
+    if (!guiCtrls.Has(key "Path"))
+        return
+    isLaunch := (FKeyIds[Max(1, guiCtrls[key].Value)] = "launch")
+    if (!isLaunch)
+        guiCtrls[key "Path"].Text := "—"
+    else if (cfg[key "_Path"] = "")
+        guiCtrls[key "Path"].Text := L("launchNone")
+    else
+        guiCtrls[key "Path"].Text := cfg[key "_Path"]
 }
 
 OnLanguageChange(ctrl, *) {
