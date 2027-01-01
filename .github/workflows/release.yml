@@ -67,7 +67,7 @@ jobs:
         run: |
           # 不用 UPX/MPRESS 壓縮：壓縮過的 exe 更容易被防毒誤判
           # Ahk2Exe 是 GUI 程式，直接呼叫不會等它編完，必須 Start-Process -Wait
-          $args = "/in FKeyStudio.ahk /out FKeyStudio.exe /icon FKeyStudio.ico /base \`"$env:AHK_BASE\`" /compress 0 /silent verbose"
+          $args = "/in FKeyStudio.ahk /out FKeyStudio.exe /icon FKeyStudio.ico /base \"$env:AHK_BASE\" /compress 0 /silent verbose"
           Start-Process $env:AHK2EXE -ArgumentList $args -Wait -NoNewWindow
           # 再等檔案落地，最多 60 秒
           $deadline = (Get-Date).AddSeconds(60)
