@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 ; ============================================================
-; FKeyStudio 功能鍵工作室 v1.0.3
+; FKeyStudio 功能鍵工作室 v1.0.4
 ; ============================================================
 ; 使用說明：
 ;   - 第一次執行會開啟設定畫面，之後常駐系統匣，雙擊圖示開設定。
@@ -91,8 +91,8 @@ for id, name in LabelZh
 ; ---------- 介面文字 / UI strings ----------
 Str := Map(
     "zh", Map(
-        "title", "FKeyStudio 功能鍵工作室 — 設定（v1.0.3）"
-        , "trayTip", "FKeyStudio 功能鍵工作室（v1.0.3）"
+        "title", "FKeyStudio 功能鍵工作室 — 設定（v1.0.4）"
+        , "trayTip", "FKeyStudio 功能鍵工作室（v1.0.4）"
         , "language", "語言 / Language"
         , "key", "按鍵", "tap", "單按", "double", "雙擊", "hold", "長按"
         , "middle", "滑鼠中鍵", "side1", "滑鼠側鍵1", "side2", "滑鼠側鍵2"
@@ -114,10 +114,10 @@ Str := Map(
         , "clipHotkey", "叫出清單快捷鍵"
         , "clipHotkeyHint", "（點欄位後按組合鍵，清空＝停用）"
         , "clipPins", "常用字串管理…"
-        , "clipTitle", "剪貼簿歷史（點選或數字鍵貼上，F 加最愛，U 移除最愛，D 刪除，Esc 關閉）"
+        , "clipTitle", "剪貼簿（點選或數字鍵貼上，/ 搜尋，F 加最愛，U 移除，D 刪除，Esc 關閉）"
         , "clipEmpty", "（尚無歷史紀錄）"
-        , "pinTitle", "常用字串管理"
-        , "pinAdd", "新增", "pinDelete", "刪除選取"
+        , "pinTitle", "常用字串管理（雙擊可修改）"
+        , "pinAdd", "新增", "pinDelete", "刪除選取", "pinUp", "上移", "pinDown", "下移", "pinConfirm", "確認"
         , "clipMax", "歷史筆數（最多 30）"
         , "pinPos", "常用字串位置"
         , "customNone", "（尚未設定，點此設定）"
@@ -128,8 +128,8 @@ Str := Map(
         , "layerTitle", "進階層設定", "applyClose", "套用並關閉"
         , "pinPosStart", "開頭", "pinPosMiddle", "中間（第 10 筆後）", "pinPosEnd", "結尾"),
     "en", Map(
-        "title", "FKeyStudio — Settings (v1.0.3)"
-        , "trayTip", "FKeyStudio (v1.0.3)"
+        "title", "FKeyStudio — Settings (v1.0.4)"
+        , "trayTip", "FKeyStudio (v1.0.4)"
         , "language", "語言 / Language"
         , "key", "Key", "tap", "Tap", "double", "Double-tap", "hold", "Hold"
         , "middle", "Mouse middle", "side1", "Mouse side 1", "side2", "Mouse side 2"
@@ -151,10 +151,10 @@ Str := Map(
         , "clipHotkey", "History hotkey"
         , "clipHotkeyHint", "(click field, press keys; empty = off)"
         , "clipPins", "Manage pinned strings..."
-        , "clipTitle", "Clipboard history (click or number key pastes, F favorite, U unfavorite, D delete, Esc closes)"
+        , "clipTitle", "Clipboard (click/number pastes, / search, F favorite, U unfavorite, D delete, Esc closes)"
         , "clipEmpty", "(no history yet)"
-        , "pinTitle", "Pinned strings"
-        , "pinAdd", "Add", "pinDelete", "Delete selected"
+        , "pinTitle", "Pinned strings (double-click to edit)"
+        , "pinAdd", "Add", "pinDelete", "Delete selected", "pinUp", "Move up", "pinDown", "Move down", "pinConfirm", "Confirm"
         , "clipMax", "History items (max 30)"
         , "pinPos", "Pinned position"
         , "customNone", "(not set; click to set)"
@@ -936,6 +936,7 @@ clipPrevWin := 0
 clipListBox := ""
 clipListHwnd := 0
 clipDisplay := []
+clipSearch := ""
 clipIgnoreNext := false
 registeredClipHotkey := ""
 pinGui := ""
@@ -987,7 +988,7 @@ ClipPreview(text) {
     return (StrLen(s) > 80) ? SubStr(s, 1, 80) "…" : s
 }
 
-BuildClipItems() {
+BuildClipItems(filter := "") {
     global clipHistory, clipPins, cfg, clipDisplay
     ; 依設定排常用字串位置：開頭／中間（歷史第 10 筆後）／結尾
     ; Pinned strings at start / middle (after 10th history item) / end
@@ -1025,6 +1026,14 @@ BuildClipItems() {
             for pv in clipPins
                 clipDisplay.Push(pv)
         }
+    }
+    if (filter != "") {
+        filtered := []
+        for v in clipDisplay {
+            if InStr(v, filter)
+                filtered.Push(v)
+        }
+        clipDisplay := filtered
     }
     for i, v in clipDisplay {
         num := (i <= 9) ? i ". " : (i = 10) ? "0. " : "    "
@@ -1073,8 +1082,32 @@ ToggleFavorite(idx, add) {
     }
 }
 
+; 清單有焦點時才啟用 F/U/D/數字鍵，搜尋框打字不受影響
+; F/U/D/number keys only while the list is focused, not while typing search.
+ClipListFocused(*) {
+    global clipGui, clipListBox
+    return (clipGui != "" && clipListBox != "" && clipListBox.Focused)
+}
+
+ClipSearchFocused(*) {
+    global clipGui, clipSearch
+    if (clipGui = "" || clipSearch = "")
+        return false
+    try
+        return clipSearch.Focused
+    catch
+        return false
+}
+
+RefreshClipSearch(lb, search) {
+    items := BuildClipItems(search.Value)
+    lb.Delete()
+    lb.Add(items.Length ? items : [L("clipEmpty")])
+    lb.Choose(1)
+}
+
 ShowClipHistory() {
-    global clipGui, clipHistory, clipPins, clipPrevWin, cfg, clipListBox, clipListHwnd, clipDisplay
+    global clipGui, clipHistory, clipPins, clipPrevWin, cfg, clipListBox, clipListHwnd, clipDisplay, clipSearch
     if (!cfg["ClipEnabled"])
         return
     if (clipGui != "") {
@@ -1087,7 +1120,10 @@ ShowClipHistory() {
         items.Push(L("clipEmpty"))
     g := Gui(, L("clipTitle"))
     g.SetFont("s11", "Microsoft JhengHei")
-    lb := g.AddListBox("w560 r25", items)
+    search := g.AddEdit("w560")
+    clipSearch := search
+    search.OnEvent("Change", (*) => RefreshClipSearch(lb, search))
+    lb := g.AddListBox("w560 r24", items)
     lb.Choose(1)
     clipListBox := lb
     clipListHwnd := lb.Hwnd
@@ -1096,7 +1132,8 @@ ShowClipHistory() {
     g.OnEvent("Escape", (*) => CloseClipHistory())
     g.OnEvent("Close", (*) => CloseClipHistory())
     clipGui := g
-    HotIfWinActive("ahk_id " g.Hwnd)
+    HotIf(ClipListFocused)
+    Hotkey("/", (*) => search.Focus(), "On")
     Hotkey("f", (*) => ToggleFavorite(lb.Value, true), "On")
     Hotkey("u", (*) => ToggleFavorite(lb.Value, false), "On")
     Hotkey("d", (*) => DeleteClipItem(lb.Value), "On")
@@ -1105,7 +1142,12 @@ ShowClipHistory() {
     Loop 9
         Hotkey(String(A_Index), MakeNumberPaste(lb, A_Index), "On")
     Hotkey("0", (*) => PasteClipSelection(lb, 10), "On")
-    HotIfWinActive()
+    HotIf()
+    ; 搜尋框按 ↓ 回到清單，再用數字鍵／F／D
+    ; Down arrow in the search box returns focus to the list.
+    HotIf(ClipSearchFocused)
+    Hotkey("Down", (*) => lb.Focus(), "On")
+    HotIf()
     g.Show()
     lb.Focus()
 }
@@ -1114,8 +1156,13 @@ ShowClipHistory() {
 ; Single mouse click pastes; keyboard navigation does not.
 OnClipListClick(wParam, lParam, msg, hwnd) {
     global clipListBox, clipListHwnd
-    if (hwnd = clipListHwnd && clipListBox != "")
-        SetTimer(() => PasteClipSelection(clipListBox), -10)
+    if (hwnd != clipListHwnd || clipListBox = "")
+        return
+    result := SendMessage(0x01A9, 0, lParam, , "ahk_id " hwnd)
+    if (result & 0x10000)
+        return  ; 點到空白處不貼上 / clicking empty area does not paste
+    idx := (result & 0xFFFF) + 1
+    SetTimer(() => PasteClipSelection(clipListBox, idx), -10)
 }
 
 ; 右鍵點某筆：加入最愛（常用字串）；D 移除
@@ -1154,9 +1201,10 @@ OnClipGuiActivate(wParam, lParam, msg, hwnd) {
 }
 
 CloseClipHistory() {
-    global clipGui, clipListBox, clipListHwnd
+    global clipGui, clipListBox, clipListHwnd, clipSearch
     clipListBox := ""
     clipListHwnd := 0
+    clipSearch := ""
     if (clipGui != "") {
         clipGui.Destroy()
         clipGui := ""
@@ -1214,7 +1262,7 @@ PasteClipSelection(lb, idx := 0) {
 
 ; ---------- 常用字串管理 / Pinned strings manager ----------
 ShowPinManager(*) {
-    global pinGui, clipPins
+    global pinGui, clipPins, pinAddBtn
     if (pinGui != "") {
         pinGui.Show()
         return
@@ -1223,25 +1271,78 @@ ShowPinManager(*) {
     g.SetFont("s10", "Microsoft JhengHei")
     lb := g.AddListBox("x10 y10 w420 r10", clipPins)
     edit := g.AddEdit("x10 y+10 w420")
+    lb.OnEvent("DoubleClick", (*) => EditPin(lb, edit))
     btnAdd := g.AddButton("x10 y+10 w100 h28", L("pinAdd"))
+    pinAddBtn := btnAdd
     btnAdd.OnEvent("Click", (*) => AddPin(lb, edit))
-    btnDel := g.AddButton("x120 y+-28 w120 h28", L("pinDelete"))
+    btnDel := g.AddButton("x120 y+-28 w100 h28", L("pinDelete"))
     btnDel.OnEvent("Click", (*) => DeletePin(lb))
-    btnClose := g.AddButton("x330 y+-28 w100 h28 Default", L("close"))
+    btnUp := g.AddButton("x230 y+-28 w70 h28", L("pinUp"))
+    btnUp.OnEvent("Click", (*) => MovePin(lb, -1))
+    btnDown := g.AddButton("x310 y+-28 w70 h28", L("pinDown"))
+    btnDown.OnEvent("Click", (*) => MovePin(lb, 1))
+    btnClose := g.AddButton("x390 y+-28 w40 h28 Default", L("close"))
     btnClose.OnEvent("Click", (*) => ClosePinManager())
     g.OnEvent("Close", (*) => ClosePinManager())
     pinGui := g
     g.Show()
 }
 
+pinEditIdx := 0
+pinAddBtn := ""
+
+; 雙擊最愛帶到輸入框編輯，新增鈕變更新
+; Double-click a favorite to edit it; Add becomes update.
+EditPin(lb, edit) {
+    global clipPins, pinEditIdx, pinAddBtn
+    if (lb.Value < 1)
+        return
+    pinEditIdx := lb.Value
+    edit.Value := clipPins[pinEditIdx]
+    if (pinAddBtn != "")
+        pinAddBtn.Text := L("pinConfirm")
+    edit.Focus()
+    ; 游標放結尾不全選，打字不會整段取代
+    ; Caret at end without selecting all.
+    SendMessage(0x00B1, StrLen(edit.Value), StrLen(edit.Value), , "ahk_id " edit.Hwnd)
+}
+
 AddPin(lb, edit) {
-    global clipPins
+    global clipPins, pinEditIdx, pinAddBtn
     v := Trim(edit.Value)
     if (v = "")
         return
-    clipPins.Push(v)
-    lb.Add([v])
+    if (pinEditIdx >= 1 && pinEditIdx <= clipPins.Length) {
+        clipPins[pinEditIdx] := v
+        lb.Delete()
+        lb.Add(clipPins)
+        lb.Choose(pinEditIdx)
+        pinEditIdx := 0
+    } else {
+        clipPins.Push(v)
+        lb.Add([v])
+    }
     edit.Value := ""
+    if (pinAddBtn != "")
+        pinAddBtn.Text := L("pinAdd")
+    SavePins()
+}
+
+; 上移／下移最愛順序，立即存檔
+; Move a favorite up/down; saved immediately.
+MovePin(lb, dir) {
+    global clipPins
+    idx := lb.Value
+    target := idx + dir
+    if (idx < 1 || target < 1 || target > clipPins.Length)
+        return
+    tmp := clipPins[idx]
+    clipPins[idx] := clipPins[target]
+    clipPins[target] := tmp
+    lb.Delete()
+    lb.Add(clipPins)
+    lb.Choose(target)
+    lb.Focus()
     SavePins()
 }
 
@@ -1255,7 +1356,9 @@ DeletePin(lb) {
 }
 
 ClosePinManager() {
-    global pinGui
+    global pinGui, pinEditIdx, pinAddBtn
+    pinEditIdx := 0
+    pinAddBtn := ""
     if (pinGui != "") {
         pinGui.Destroy()
         pinGui := ""

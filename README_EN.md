@@ -49,6 +49,8 @@ Windows 7 / 10 / 11 (64-bit; use the win7 zip on Windows 7)
 
 ## Version history
 
+- **v1.0.4** (2027-01-01): pinned strings can be reordered and edited by double-clicking; clipboard list search (press /); clicking empty area no longer pastes.
+
 - **v1.0.3** (2027-01-01): clipboard history (changeable hotkey, pinned strings/favorites, number-key paste, plain-text paste); Ctrl+F / Alt+F advanced layers; custom hotkey action; volume/media/always-on-top actions; start with Windows; two-column settings window.
 
 - **v1.0.2** (2027-01-01): F1–F12 can now launch a chosen program.
